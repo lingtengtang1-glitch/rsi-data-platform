@@ -112,3 +112,64 @@ pnpm dev
 1. **依赖后端**：页面依赖 `GET /api/engine/task/list` 与 `FLOW_RUN`，后端没起时下拉框为空（代码里做了静默处理，不报错）。
 2. **开发代理**：`/skillTesting-core/*` 在 dev 模式重写到 `http://127.0.0.1:33477/*`，所以后端端口必须是 33477。
 3. **rc-align 补丁会丢**（见第五节）。
+
+---
+
+## 相关仓库
+
+| 仓库 | 地址 | 说明 |
+|---|---|---|
+| 后端 | https://github.com/lingtengtang1-glitch/rsi-data-spring-boot | 技能桥接、错误报告生成、任务编排 |
+| 前端 | https://github.com/lingtengtang1-glitch/rsi-data-platform | 任务选择、运行触发、报告展示（本仓库） |
+| 画布框架 | https://github.com/lingtengtang1-glitch/rsi-data-visual | 技能链可视化组件库 |
+| 流程框架 | https://github.com/lingtengtang1-glitch/rsi-flow | 流程引擎（`cc.eamon.open:flow-*`） |
+---
+
+## 环境依赖
+
+### 运行环境
+
+| 依赖 | 版本 |
+|---|---|
+| Node.js | 20+（本项目在 Node 24 下验证） |
+| pnpm | 9+ |
+
+### 安装与启动
+
+```bash
+pnpm install
+pnpm dev          # http://localhost:3000
+```
+
+### 目录约定（重要）
+
+`package.json` 里画布库是本地路径依赖：
+
+```json
+"@horsecoder/visual-core": "file:../rsi-flow-visual"
+```
+
+因此两个仓库必须放在**同一父目录**，且画布库目录名保持 `rsi-flow-visual`：
+
+```bash
+git clone https://github.com/lingtengtang1-glitch/rsi-data-visual.git rsi-flow-visual
+git clone https://github.com/lingtengtang1-glitch/rsi-data-platform.git
+```
+
+（或者克隆成 `rsi-data-visual` 后，把 `package.json` 里的路径改成 `file:../rsi-data-visual`）
+
+### 后端依赖
+
+页面需要后端在 **33477** 端口运行（dev 模式把 `/skillTesting-core/*` 重写到该端口）。
+后端启动参数需指定 Python 解释器，详见后端仓库 README。
+
+### 已知补丁（node_modules，不进版本库）
+
+`rc-align@4.0.15` 读取了 React 19 已移除的 `element.ref`，会导致报错：
+
+```
+Accessing element.ref was removed in React 19.
+```
+
+修复方式：把 `node_modules/.../rc-align/{es,lib}/Align.js` 中的 `childNode.ref` 改为 `childNode.props.ref`。
+`pnpm install` 后需要重新打补丁。
