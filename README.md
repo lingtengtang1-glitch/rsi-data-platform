@@ -1,3 +1,5 @@
+> 📖 **项目总说明（先看这个）**：[项目总说明](https://github.com/lingtengtang1-glitch/rsi-data-spring-boot/blob/main/OVERVIEW.md) —— 课题、四个仓库关系、运行步骤、核心成果
+
 # 改动说明（相对上游）
 
 本文件说明：本仓库相对**从上游（xiong）拉取时的原始状态**，做了哪些添加与修改。
