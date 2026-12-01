@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Modal, Select, Spin } from 'antd';
+import { Button, Input, Modal, Select, Spin } from 'antd';
 import request from '@/utils/axios';
 import styles from './index.module.css';
 import type { LoginProps } from './types';
@@ -39,6 +39,71 @@ const LoginPage: React.FC<LoginProps> = () => {
   const [running, setRunning] = useState(false);
   const [report, setReport] = useState<string>('');
   const [reportOpen, setReportOpen] = useState(false);
+
+  // 自然语言生成
+  const [requirement, setRequirement] = useState<string>('');
+  const [generating, setGenerating] = useState(false);
+  const [genTip, setGenTip] = useState<string>('');
+
+  // 重新拉取任务列表（生成成功后刷新）
+  const reloadTasks = async (selectName?: string) => {
+    try {
+      const res: any = await request('/skillTesting-core/api/engine/task/list', { method: 'GET' });
+      const list = res?.data?.value || [];
+      setTasks(list);
+      const target = selectName || list[list.length - 1]?.name;
+      if (target) {
+        setTaskName(target);
+        showGraph(target);
+      }
+      return list;
+    } catch {
+      return [];
+    }
+  };
+
+  // 需求 → 生成 Java 编排
+  const generateTask = async () => {
+    const text = requirement.trim();
+    if (!text) {
+      setGenTip('请先输入需求描述');
+      return;
+    }
+    setGenerating(true);
+    setGenTip('正在生成（推理模型通常需要 30~90 秒）…');
+    try {
+      const res: any = await request(
+        `/skillTesting-core/api/engine/codegen/generate?requirement=${encodeURIComponent(text)}`,
+        { method: 'POST', timeout: 600000 },
+      );
+      const d = res?.data?.value || {};
+      if (!d.ok) {
+        setGenTip('');
+        setReport(
+          [
+            `生成失败：${d.error || '未知原因'}`,
+            d.diagnostics ? `\n编译诊断：\n${d.diagnostics}` : '',
+            d.sourcePath ? `\n源码：${d.sourcePath}` : '',
+            d.promptPath ? `\n提示词：${d.promptPath}` : '',
+          ].join(''),
+        );
+        setReportOpen(true);
+        return;
+      }
+      setGenTip(
+        `已生成：${d.taskName}（源码 ${d.sourceLength} 字符，编译 ${d.compileMs}ms，总耗时 ${Math.round(
+          d.elapsedMs / 1000,
+        )}s）`,
+      );
+      await reloadTasks(d.taskName);
+    } catch (e: any) {
+      setGenTip('');
+      setReport(`生成失败：${e?.message || e}`);
+      setReportOpen(true);
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   // 把所选任务的链结构画到画布上
   const showGraph = async (name: string) => {
@@ -128,7 +193,37 @@ const LoginPage: React.FC<LoginProps> = () => {
     <>
       <div
         className={styles.div}
+        style={{
+          flexDirection: 'column',
+          alignItems: 'stretch',
+          justifyContent: 'flex-start',
+          gap: 8,
+          padding: 8,
+          boxSizing: 'border-box',
+        }}
       >
+        <div style={{ display: 'flex', gap: 8, marginBottom: 8, width: '100%' }}>
+          <Input.TextArea
+            rows={2}
+            style={{ flex: 1 }}
+            placeholder="用一句话描述需求，例如：帮我把旧的员工名单 PDF 和现在 Excel 对比，找出谁被删了、谁的工资改了"
+            value={requirement}
+            onChange={(e) => setRequirement(e.target.value)}
+          />
+          <Button
+            type="primary"
+            ghost
+            loading={generating}
+            onClick={generateTask}
+            style={{ height: '100%' }}
+          >
+            {`生成编排`}
+          </Button>
+        </div>
+        {genTip ? (
+          <div style={{ fontSize: 12, color: '#666', marginBottom: 6, width: '100%' }}>{genTip}</div>
+        ) : null}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <Select
           style={{ width: 260, marginRight: 8 }}
           placeholder="选择要运行的编排任务"
@@ -175,6 +270,7 @@ const LoginPage: React.FC<LoginProps> = () => {
         >
           {`运行`}
         </Button>
+        </div>
       </div>
       <Modal
         title={`错误报告${taskName ? ` - ${taskName}` : ''}`}
