@@ -99,16 +99,27 @@ const LoginPage: React.FC<LoginProps> = () => {
       }
       setGeneratedFlowId(d.flowId || '');
       setGeneratedFlowJson(d.flowJson || '');
+      // 第二步：在引擎顶层运行生成的流程（不能嵌套在 FLOW_RUN 里，否则作用域会被覆盖）
+      setGenTip(`已生成 ${d.flowId}，正在运行…`);
+      const runUrl =
+        '/skillTesting-core/api/engine/flow/dynamic/run?flowId=' +
+        encodeURIComponent(d.flowId) +
+        '&params=' +
+        encodeURIComponent(JSON.stringify(d.params || {})) +
+        '&resultName=' +
+        encodeURIComponent(d.resultName || 'result');
+      const runRes: any = await request(runUrl, { method: 'GET', timeout: 600000 });
+      const runData = runRes?.data?.value || {};
       setGenTip(
-        `已生成并在引擎中运行：${d.flowId}（技能 ${d.skillsCount} 个，提示词 ${d.promptLength} 字符，耗时 ${Math.round(
+        `已生成并运行：${d.flowId}（技能 ${d.skillsCount} 个，生成 ${Math.round(
           d.elapsedMs / 1000,
-        )}s）`,
+        )}s，运行 ${Math.round((runData.elapsedMs || 0) / 1000)}s）`,
       );
       setReport(
         [
           `流程: ${d.flowId}`,
           `运行参数: ${JSON.stringify(d.params || {}, null, 2)}`,
-          `运行结果: ${d.result}`,
+          `运行结果: ${runData.ok ? runData.result : '失败 - ' + runData.error}`,
           '',
           '---------- 生成的 flow JSON ----------',
           d.flowJson,
