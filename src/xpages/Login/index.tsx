@@ -44,6 +44,8 @@ const LoginPage: React.FC<LoginProps> = () => {
   const [requirement, setRequirement] = useState<string>('');
   const [generating, setGenerating] = useState(false);
   const [genTip, setGenTip] = useState<string>('');
+  const [generatedFlowId, setGeneratedFlowId] = useState<string>('');
+  const [generatedFlowJson, setGeneratedFlowJson] = useState<string>('');
 
   // 重新拉取任务列表（生成成功后刷新）
   const reloadTasks = async (selectName?: string) => {
@@ -62,7 +64,7 @@ const LoginPage: React.FC<LoginProps> = () => {
     }
   };
 
-  // 需求 → 生成 Java 编排
+  // 需求 → 生成 flow（走引擎：示例→检索→LLM→addFlow→运行）
   const generateTask = async () => {
     const text = requirement.trim();
     if (!text) {
@@ -70,32 +72,49 @@ const LoginPage: React.FC<LoginProps> = () => {
       return;
     }
     setGenerating(true);
-    setGenTip('正在生成（推理模型通常需要 30~90 秒）…');
+    setGenTip('正在生成（推理模型通常需要 1~3 分钟）…');
     try {
-      const res: any = await request(
-        `/skillTesting-core/api/engine/codegen/generate?requirement=${encodeURIComponent(text)}`,
-        { method: 'POST', timeout: 600000 },
-      );
-      const d = res?.data?.value || {};
+      const view: any = getView(diagramRef) || {};
+      const structure = JSON.stringify({ requirement: text, elements: view.elements || [] });
+      const res: any = await request('/skillTesting-core/api/engine/flow', {
+        method: 'POST',
+        timeout: 900000,
+        data: {
+          flowId: '@com.horsecoder.common.whuTalent.skillTesting.core/FLOW_RUN',
+          params: { structure },
+        },
+      });
+      const raw = res?.data?.value?.result ?? res?.data?.value ?? res;
+      let d: any = {};
+      try {
+        d = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      } catch (e) {
+        d = { ok: false, error: String(raw) };
+      }
       if (!d.ok) {
         setGenTip('');
-        setReport(
-          [
-            `生成失败：${d.error || '未知原因'}`,
-            d.diagnostics ? `\n编译诊断：\n${d.diagnostics}` : '',
-            d.sourcePath ? `\n源码：${d.sourcePath}` : '',
-            d.promptPath ? `\n提示词：${d.promptPath}` : '',
-          ].join(''),
-        );
+        setReport(`生成失败：${d.error || '未知原因'}`);
         setReportOpen(true);
         return;
       }
+      setGeneratedFlowId(d.flowId || '');
+      setGeneratedFlowJson(d.flowJson || '');
       setGenTip(
-        `已生成：${d.taskName}（源码 ${d.sourceLength} 字符，编译 ${d.compileMs}ms，总耗时 ${Math.round(
+        `已生成并在引擎中运行：${d.flowId}（技能 ${d.skillsCount} 个，提示词 ${d.promptLength} 字符，耗时 ${Math.round(
           d.elapsedMs / 1000,
         )}s）`,
       );
-      await reloadTasks(d.taskName);
+      setReport(
+        [
+          `流程: ${d.flowId}`,
+          `运行参数: ${JSON.stringify(d.params || {}, null, 2)}`,
+          `运行结果: ${d.result}`,
+          '',
+          '---------- 生成的 flow JSON ----------',
+          d.flowJson,
+        ].join('\n'),
+      );
+      setReportOpen(true);
     } catch (e: any) {
       setGenTip('');
       setReport(`生成失败：${e?.message || e}`);
@@ -239,6 +258,42 @@ const LoginPage: React.FC<LoginProps> = () => {
           type="primary"
           loading={running}
           onClick={async () => {
+            if (generatedFlowId) {
+              setRunning(true);
+              try {
+                const structure = JSON.stringify({ flowId: generatedFlowId, params: {} });
+                const res: any = await request('/skillTesting-core/api/engine/flow', {
+                  method: 'POST',
+                  timeout: 600000,
+                  data: {
+                    flowId: '@com.horsecoder.common.whuTalent.skillTesting.core/FLOW_RUN',
+                    params: { structure },
+                  },
+                });
+                const raw = res?.data?.value?.result ?? res?.data?.value ?? res;
+                let d: any = {};
+                try {
+                  d = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                } catch (e) {
+                  d = { ok: false, error: String(raw) };
+                }
+                setReport(
+                  [
+                    `流程: ${d.flowId || generatedFlowId}`,
+                    `运行参数: ${JSON.stringify(d.params || {}, null, 2)}`,
+                    `运行结果: ${d.result}`,
+                    d.error ? `错误: ${d.error}` : '',
+                  ].join('\n'),
+                );
+                setReportOpen(true);
+              } catch (e: any) {
+                setReport(`运行失败：${e?.message || e}`);
+                setReportOpen(true);
+              } finally {
+                setRunning(false);
+              }
+              return;
+            }
             if (!taskName) {
               setReport('请先选择要运行的编排任务');
               setReportOpen(true);
