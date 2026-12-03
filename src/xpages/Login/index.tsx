@@ -22,6 +22,12 @@ import { flowRun } from '@/src/flows/com.horsecoder.common.whuTalent.skillTestin
 import { user_favorites_display } from './test/user_favorites_display';
 import { career_coach_skill_test } from './test/career_coach_skill_test';
 
+/** 长耗时接口（生成/运行流程）直连后端，避开 Next dev 代理的 socket hang up */
+const API_BASE =
+  typeof window !== 'undefined' && window.location && window.location.hostname
+    ? 'http://' + window.location.hostname + ':33477'
+    : 'http://127.0.0.1:33477';
+
 
 /**
  * 组件布局: 登录
@@ -76,7 +82,7 @@ const LoginPage: React.FC<LoginProps> = () => {
     try {
       const view: any = getView(diagramRef) || {};
       const structure = JSON.stringify({ requirement: text, elements: view.elements || [] });
-      const res: any = await request('/skillTesting-core/api/engine/flow', {
+      const res: any = await request(API_BASE + '/api/engine/flow', {
         method: 'POST',
         timeout: 900000,
         data: {
@@ -102,7 +108,7 @@ const LoginPage: React.FC<LoginProps> = () => {
       // 第二步：在引擎顶层运行生成的流程（不能嵌套在 FLOW_RUN 里，否则作用域会被覆盖）
       setGenTip(`已生成 ${d.flowId}，正在运行…`);
       const runUrl =
-        '/skillTesting-core/api/engine/flow/dynamic/run?flowId=' +
+        API_BASE + '/api/engine/flow/dynamic/run?flowId=' +
         encodeURIComponent(d.flowId) +
         '&params=' +
         encodeURIComponent(JSON.stringify(d.params || {})) +
@@ -273,7 +279,7 @@ const LoginPage: React.FC<LoginProps> = () => {
               setRunning(true);
               try {
                 const structure = JSON.stringify({ flowId: generatedFlowId, params: {} });
-                const res: any = await request('/skillTesting-core/api/engine/flow', {
+                const res: any = await request(API_BASE + '/api/engine/flow', {
                   method: 'POST',
                   timeout: 600000,
                   data: {
