@@ -53,20 +53,41 @@ const LoginPage: React.FC<LoginProps> = () => {
   const [generatedFlowId, setGeneratedFlowId] = useState<string>('');
   const [generatedFlowJson, setGeneratedFlowJson] = useState<string>('');
 
-  // 重新拉取任务列表（生成成功后刷新）
+  // 重新拉取「已生成的流程」列表（来自引擎，过滤 FLOW_GEN_）
   const reloadTasks = async (selectName?: string) => {
     try {
-      const res: any = await request('/skillTesting-core/api/engine/task/list', { method: 'GET' });
-      const list = res?.data?.value || [];
-      setTasks(list);
-      const target = selectName || list[list.length - 1]?.name;
+      const res: any = await request(API_BASE + '/api/engine/flow/dynamic/list', { method: 'GET' });
+      const all = res?.data?.value?.flows || [];
+      const gens = all
+        .filter((f: any) => (f.id || '').indexOf('/FLOW_GEN_') >= 0)
+        .map((f: any) => ({ name: f.id, title: f.title || f.id.split('/').pop() }));
+      setTasks(gens);
+      const target = selectName || (gens.length > 0 ? gens[gens.length - 1].name : '');
       if (target) {
         setTaskName(target);
-        showGraph(target);
+        setGeneratedFlowId(target);
+        showFlowGraph(target);
       }
-      return list;
+      return gens;
     } catch {
       return [];
+    }
+  };
+
+  // 画某条「生成的流程」的结构
+  const showFlowGraph = async (flowId: string) => {
+    if (!flowId) return;
+    try {
+      const res: any = await request(
+        API_BASE + '/api/engine/flow/dynamic/graph?flowId=' + encodeURIComponent(flowId),
+        { method: 'GET' },
+      );
+      const graph: TaskGraph | undefined = res?.data?.value;
+      if (graph && graph.nodes && graph.nodes.length > 0) {
+        setView(diagramRef, buildViewState(graph));
+      }
+    } catch {
+      /* 忽略 */
     }
   };
 
@@ -132,19 +153,8 @@ const LoginPage: React.FC<LoginProps> = () => {
         ].join('\n'),
       );
       setReportOpen(true);
-      // 画出生成的流程（流程图）
-      try {
-        const gRes: any = await request(
-          API_BASE + '/api/engine/flow/dynamic/graph?flowId=' + encodeURIComponent(d.flowId),
-          { method: 'GET' },
-        );
-        const graph = gRes?.data?.value;
-        if (graph && graph.nodes && graph.nodes.length > 0) {
-          setView(diagramRef, buildViewState(graph));
-        }
-      } catch {
-        /* 画图失败不影响结果展示 */
-      }
+      // 刷新下拉框并画出这条流程
+      reloadTasks(d.flowId);
     } catch (e: any) {
       setGenTip('');
       setReport(`生成失败：${e?.message || e}`);
@@ -171,18 +181,10 @@ const LoginPage: React.FC<LoginProps> = () => {
     }
   };
 
-  // 加载可用任务
+  // 加载「已生成的流程」
   useEffect(() => {
-    request('/skillTesting-core/api/engine/task/list', { method: 'GET' })
-      .then((res: any) => {
-        const list = res?.data?.value || [];
-        setTasks(list);
-        if (list.length > 0) {
-          setTaskName((prev) => prev || list[0].name);
-          showGraph(list[0].name);
-        }
-      })
-      .catch(() => { /* 后端未启动时静默 */ });
+    reloadTasks();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // 内部数据: 工具栏配置(toolbarConfig)
   const toolbarConfig: VisualToolbarConfig = useMemo(() => [], []);
@@ -275,11 +277,12 @@ const LoginPage: React.FC<LoginProps> = () => {
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <Select
           style={{ width: 260, marginRight: 8 }}
-          placeholder="选择要运行的编排任务"
+          placeholder="选择已生成的流程（先点上方「生成编排」）"
           value={taskName || undefined}
           onChange={(v) => {
             setTaskName(v);
-            showGraph(v);
+            setGeneratedFlowId(v);
+            showFlowGraph(v);
           }}
           options={tasks.map((t) => ({ label: t.title, value: t.name }))}
         />
