@@ -326,31 +326,50 @@ const LoginPage: React.FC<LoginProps> = () => {
             if (generatedFlowId) {
               setRunning(true);
               try {
-                const structure = JSON.stringify({ flowId: generatedFlowId, params: {} });
-                const res: any = await request(API_BASE + '/api/engine/flow', {
-                  method: 'POST',
-                  timeout: 600000,
-                  data: {
-                    flowId: '@com.horsecoder.common.whuTalent.skillTesting.core/FLOW_RUN',
-                    params: { structure },
-                  },
-                });
-                const raw = res?.data?.value?.result ?? res?.data?.value ?? res;
-                let d: any = {};
-                try {
-                  d = typeof raw === 'string' ? JSON.parse(raw) : raw;
-                } catch (e) {
-                  d = { ok: false, error: String(raw) };
+                const url =
+                  API_BASE + '/api/engine/flow/dynamic/run?flowId=' +
+                  encodeURIComponent(generatedFlowId) +
+                  '&params=' + encodeURIComponent('{}');
+                const res: any = await request(url, { method: 'GET', timeout: 600000 });
+                const d = res?.data?.value || {};
+                let rows: string[] = [];
+                let finalOk = !!d.ok;
+                let finalResult = d.result;
+                let finalFlow = generatedFlowId;
+                if (!d.ok) {
+                  setGenTip('运行失败，正在自动修复（最多 3 轮）…');
+                  try {
+                    const repRes: any = await request(
+                      API_BASE + '/api/engine/flow/dynamic/repair?flowId=' +
+                        encodeURIComponent(generatedFlowId) + '&maxRounds=3',
+                      { method: 'POST', timeout: 1800000 },
+                    );
+                    const rep = repRes?.data?.value || {};
+                    finalOk = !!rep.ok;
+                    finalResult = rep.finalResult;
+                    finalFlow = rep.finalFlowId || generatedFlowId;
+                    (rep.rounds || []).forEach((r: any) => {
+                      rows.push(
+                        `  第 ${r.round} 轮 | ${r.flowId.split('/').pop()} | ` +
+                          (r.ok ? `✅ ${r.result}` : `❌ ${String(r.error).slice(0, 160)}`),
+                      );
+                    });
+                  } catch (e: any) {
+                    rows.push(`  修复调用失败: ${e?.message || e}`);
+                  }
+                  setGenTip('');
                 }
+                setGeneratedFlowId(finalFlow);
                 setReport(
                   [
-                    `流程: ${d.flowId || generatedFlowId}`,
-                    `运行参数: ${JSON.stringify(d.params || {}, null, 2)}`,
-                    `运行结果: ${d.result}`,
-                    d.error ? `错误: ${d.error}` : '',
+                    `流程: ${finalFlow}`,
+                    `运行结果: ${finalOk ? finalResult : '失败 - ' + (d.error || '')}`,
+                    rows.length ? '\n---------- 修复轮次 ----------' : '',
+                    ...rows,
                   ].join('\n'),
                 );
                 setReportOpen(true);
+                reloadTasks(finalFlow);
               } catch (e: any) {
                 setReport(`运行失败：${e?.message || e}`);
                 setReportOpen(true);
