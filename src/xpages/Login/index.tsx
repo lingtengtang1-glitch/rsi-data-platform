@@ -132,6 +132,19 @@ const LoginPage: React.FC<LoginProps> = () => {
         ].join('\n'),
       );
       setReportOpen(true);
+      // 画出生成的流程（流程图）
+      try {
+        const gRes: any = await request(
+          API_BASE + '/api/engine/flow/dynamic/graph?flowId=' + encodeURIComponent(d.flowId),
+          { method: 'GET' },
+        );
+        const graph = gRes?.data?.value;
+        if (graph && graph.nodes && graph.nodes.length > 0) {
+          setView(diagramRef, buildViewState(graph));
+        }
+      } catch {
+        /* 画图失败不影响结果展示 */
+      }
     } catch (e: any) {
       setGenTip('');
       setReport(`生成失败：${e?.message || e}`);
