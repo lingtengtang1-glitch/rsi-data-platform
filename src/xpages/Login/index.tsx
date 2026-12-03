@@ -137,16 +137,48 @@ const LoginPage: React.FC<LoginProps> = () => {
         encodeURIComponent(d.resultName || 'result');
       const runRes: any = await request(runUrl, { method: 'GET', timeout: 600000 });
       const runData = runRes?.data?.value || {};
+
+      // 第三步：如果失败，进入修复环（错误回喂模型 → 新版本 → 重跑，最多 3 轮）
+      let repairRows: string[] = [];
+      let finalFlowId = d.flowId;
+      let finalOk = !!runData.ok;
+      let finalResult = runData.result;
+      if (!runData.ok) {
+        setGenTip(`首次运行失败，正在自动修复（最多 3 轮）…`);
+        try {
+          const repRes: any = await request(
+            API_BASE + '/api/engine/flow/dynamic/repair?flowId=' +
+              encodeURIComponent(d.flowId) + '&maxRounds=3',
+            { method: 'POST', timeout: 1800000 },
+          );
+          const rep = repRes?.data?.value || {};
+          finalFlowId = rep.finalFlowId || d.flowId;
+          finalOk = !!rep.ok;
+          finalResult = rep.finalResult;
+          (rep.rounds || []).forEach((r: any) => {
+            repairRows.push(
+              `  第 ${r.round} 轮 | ${r.flowId.split('/').pop()} | ` +
+                (r.ok ? `✅ ${r.result}` : `❌ ${String(r.error).slice(0, 160)}`) +
+                (r.repairError ? ` | 修复失败: ${r.repairError}` : ''),
+            );
+          });
+        } catch (e: any) {
+          repairRows.push(`  修复调用失败: ${e?.message || e}`);
+        }
+      }
+
       setGenTip(
-        `已生成并运行：${d.flowId}（技能 ${d.skillsCount} 个，生成 ${Math.round(
+        `已生成并运行：${finalFlowId}（技能 ${d.skillsCount} 个，生成 ${Math.round(
           d.elapsedMs / 1000,
-        )}s，运行 ${Math.round((runData.elapsedMs || 0) / 1000)}s）`,
+        )}s${repairRows.length ? `，修复 ${repairRows.length} 轮` : ''}）`,
       );
       setReport(
         [
-          `流程: ${d.flowId}`,
+          `流程: ${finalFlowId}`,
           `运行参数: ${JSON.stringify(d.params || {}, null, 2)}`,
-          `运行结果: ${runData.ok ? runData.result : '失败 - ' + runData.error}`,
+          `运行结果: ${finalOk ? finalResult : '失败 - ' + (runData.error || '')}`,
+          repairRows.length ? '\n---------- 修复轮次 ----------' : '',
+          ...repairRows,
           '',
           '---------- 生成的 flow JSON ----------',
           d.flowJson,
@@ -154,7 +186,7 @@ const LoginPage: React.FC<LoginProps> = () => {
       );
       setReportOpen(true);
       // 刷新下拉框并画出这条流程
-      reloadTasks(d.flowId);
+      reloadTasks(finalFlowId);
     } catch (e: any) {
       setGenTip('');
       setReport(`生成失败：${e?.message || e}`);
